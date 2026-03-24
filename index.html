@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>月間カレンダー作成ツール</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/docx/8.2.2/docx.umd.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/FileSaver.js/2.0.5/FileSaver.min.js"></script>
+</head>
+<body class="min-h-screen bg-gradient-to-br from-indigo-500 to-purple-600 p-4 flex items-center justify-center">
+  <div class="w-full max-w-lg">
+    <div class="bg-white rounded-2xl shadow-2xl p-8">
+      <h1 class="text-2xl font-bold text-gray-800 text-center mb-2">📅 月間カレンダー作成</h1>
+      <p class="text-gray-500 text-sm text-center mb-6">Word・Excel形式で出力 → 祝日など自由に編集可能</p>
+      
+      <div class="flex gap-4 mb-6">
+        <div class="flex-1">
+          <label class="block text-sm font-semibold text-gray-600 mb-2">年</label>
+          <select id="yearSelect" class="w-full p-3 border-2 border-gray-200 rounded-xl text-lg focus:border-indigo-500 focus:outline-none"></select>
+        </div>
+        <div class="flex-1">
+          <label class="block text-sm font-semibold text-gray-600 mb-2">月</label>
+          <select id="monthSelect" class="w-full p-3 border-2 border-gray-200 rounded-xl text-lg focus:border-indigo-500 focus:outline-none"></select>
+        </div>
+      </div>
+      
+      <div class="space-y-3 mb-6">
+        <button onclick="generateWord()" class="w-full py-4 bg-gradient-to-r from-blue-700 to-blue-900 text-white rounded-xl font-semibold text-lg hover:opacity-90 transition flex items-center justify-center gap-2">
+          📄 Word形式でダウンロード
+        </button>
+        <button onclick="generateExcel()" class="w-full py-4 bg-gradient-to-r from-green-600 to-green-800 text-white rounded-xl font-semibold text-lg hover:opacity-90 transition flex items-center justify-center gap-2">
+          📊 Excel形式でダウンロード
+        </button>
+      </div>
+      
+      <div class="bg-gray-50 rounded-xl p-4 mb-6">
+        <p class="text-sm text-gray-600">
+          <span class="font-semibold">💡 使い方：</span> ダウンロード後、WordやExcelで開いて祝日や予定を自由に編集できます。
+        </p>
+      </div>
+      
+      <!-- プレビュー -->
+      <div class="bg-gray-50 rounded-xl p-4">
+        <h2 id="previewTitle" class="text-lg font-bold text-blue-800 text-center mb-3"></h2>
+        <table class="w-full border-collapse text-sm">
+          <thead>
+            <tr id="weekdayHeader"></tr>
+          </thead>
+          <tbody id="calendarBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const { Document, Packer, Paragraph, TextRun, Table, TableRow, TableCell,
+            AlignmentType, BorderStyle, WidthType, ShadingType, VerticalAlign, HeightRule } = docx;
+
+    const currentYear = new Date().getFullYear();
+    const currentMonth = new Date().getMonth() + 1;
+    const weekdays = ['日', '月', '火', '水', '木', '金', '土'];
+
+    // セレクトボックス初期化
+    const yearSelect = document.getElementById('yearSelect');
+    const monthSelect = document.getElementById('monthSelect');
+
+    for (let y = currentYear - 2; y <= currentYear + 8; y++) {
+      const opt = document.createElement('option');
+      opt.value = y;
+      opt.textContent = y + '年';
+      if (y === currentYear) opt.selected = true;
+      yearSelect.appendChild(opt);
+    }
+
+    for (let m = 1; m <= 12; m++) {
+      const opt = document.createElement('option');
+      opt.value = m;
+      opt.textContent = m + '月';
+      if (m === currentMonth) opt.selected = true;
+      monthSelect.appendChild(opt);
+    }
+
+    // 曜日ヘッダー
+    const headerRow = document.getElementById('weekdayHeader');
+    weekdays.forEach(d => {
+      const th = document.createElement('th');
+      th.className = 'bg-blue-800 text-white py-2 px-1 text-center font-bold border border-gray-300';
+      th.textContent = d;
+      headerRow.appendChild(th);
+    });
+
+    // カレンダーデータ生成
+    function getCalendarData(year, month) {
+      const firstDay = new Date(year, month - 1, 1).getDay();
+      const daysInMonth = new Date(year, month, 0).getDate();
+      const weeks = [];
+      let dayCounter = 1;
+
+      for (let week = 0; week < 6; week++) {
+        const weekDays = [];
+        let hasDay = false;
+
+        for (let day = 0; day < 7; day++) {
+          if (week === 0 && day < firstDay) {
+            weekDays.push(null);
+          } else if (dayCounter > daysInMonth) {
+            weekDays.push(null);
+          } else {
+            weekDays.push(dayCounter);
+            dayCounter++;
+            hasDay = true;
+          }
+        }
+
+        if (hasDay) weeks.push(weekDays);
+      }
+      return weeks;
+    }
+
+    // プレビュー更新
+    function updatePreview() {
+      const year = parseInt(yearSelect.value);
+      const month = parseInt(monthSelect.value);
+      const weeks = getCalendarData(year, month);
+
+      document.getElementById('previewTitle').textContent = `${year}年 ${month}月`;
+
+      const tbody = document.getElementById('calendarBody');
+      tbody.innerHTML = '';
+
+      weeks.forEach(week => {
+        const tr = document.createElement('tr');
+        week.forEach((day, di) => {
+          const td = document.createElement('td');
+          td.className = 'border border-gray-300 h-10 text-center align-top pt-1 font-bold';
+          if (day === null) {
+            td.classList.add('bg-gray-100');
+          } else {
+            td.textContent = day;
+            if (di === 0) td.classList.add('text-red-500');
+            if (di === 6) td.classList.add('text-blue-600');
+          }
+          tr.appendChild(td);
+        });
+        tbody.appendChild(tr);
+      });
+    }
+
+    yearSelect.addEventListener('change', updatePreview);
+    monthSelect.addEventListener('change', updatePreview);
+    updatePreview();
+
+    // Word出力
+    async function generateWord() {
+      const year = parseInt(yearSelect.value);
+      const month = parseInt(monthSelect.value);
+      const weeks = getCalendarData(year, month);
+
+      const border = { style: BorderStyle.SINGLE, size: 1, color: "CCCCCC" };
+      const borders = { top: border, bottom: border, left: border, right: border };
+      const colWidth = Math.floor(9026 / 7);
+
+      const headerRow = new TableRow({
+        children: weekdays.map(day =>
+          new TableCell({
+            borders,
+            shading: { fill: "2B579A", type: ShadingType.CLEAR },
+            width: { size: colWidth, type: WidthType.DXA },
+            margins: { top: 80, bottom: 80, left: 40, right: 40 },
+            children: [new Paragraph({
+              alignment: AlignmentType.CENTER,
+              children: [new TextRun({ text: day, bold: true, color: "FFFFFF", size: 22 })]
+            })]
+          })
+        )
+      });
+
+      const dateRows = weeks.map(week =>
+        new TableRow({
+          height: { value: 2000, rule: HeightRule.EXACT },
+          children: week.map((day, i) => {
+            let textColor = "333333";
+            if (day !== null && i === 0) textColor = "DC2626";
+            if (day !== null && i === 6) textColor = "2563EB";
+
+            return new TableCell({
+              borders,
+              width: { size: colWidth, type: WidthType.DXA },
+              shading: { fill: day === null ? "F5F5F5" : "FFFFFF", type: ShadingType.CLEAR },
+              margins: { top: 60, bottom: 60, left: 80, right: 80 },
+              verticalAlign: VerticalAlign.TOP,
+              children: [
+                new Paragraph({
+                  alignment: AlignmentType.RIGHT,
+                  children: day !== null ? [new TextRun({ text: String(day), bold: true, color: textColor, size: 24 })] : []
+                }),
+                new Paragraph({ children: [] }),
+                new Paragraph({ children: [] })
+              ]
+            });
+          })
+        })
+      );
+
+      const doc = new Document({
+        sections: [{
+          properties: {
+            page: {
+              size: { width: 11906, height: 16838 },
+              margin: { top: 720, right: 720, bottom: 720, left: 720 }
+            }
+          },
+          children: [
+            new Paragraph({
+              alignment: AlignmentType.CENTER,
+              spacing: { after: 300 },
+              children: [new TextRun({ text: `${year}年 ${month}月`, size: 48, bold: true, color: "2B579A" })]
+            }),
+            new Table({
+              width: { size: 9026, type: WidthType.DXA },
+              columnWidths: Array(7).fill(colWidth),
+              rows: [headerRow, ...dateRows]
+            }),
+            new Paragraph({ spacing: { before: 300, after: 120 }, children: [
+              new TextRun({ text: "MEMO", size: 24, bold: true, color: "2B579A" })
+            ]}),
+            new Table({
+              width: { size: 9026, type: WidthType.DXA },
+              rows: [new TableRow({
+                height: { value: 1200, rule: HeightRule.EXACT },
+                children: [new TableCell({ borders, children: [new Paragraph({ children: [] })] })]
+              })]
+            })
+          ]
+        }]
+      });
+
+      const blob = await Packer.toBlob(doc);
+      saveAs(blob, `カレンダー_${year}年${month}月.docx`);
+    }
+
+    // Excel出力
+    async function generateExcel() {
+      const year = parseInt(yearSelect.value);
+      const month = parseInt(monthSelect.value);
+      const weeks = getCalendarData(year, month);
+
+      const workbook = new ExcelJS.Workbook();
+      const sheet = workbook.addWorksheet(`${year}年${month}月`);
+
+      for (let i = 1; i <= 7; i++) {
+        sheet.getColumn(i).width = 12;
+      }
+
+      sheet.mergeCells('A1:G1');
+      const titleCell = sheet.getCell('A1');
+      titleCell.value = `${year}年 ${month}月`;
+      titleCell.font = { size: 24, bold: true, color: { argb: 'FF2B579A' } };
+      titleCell.alignment = { horizontal: 'center', vertical: 'middle' };
+      sheet.getRow(1).height = 40;
+
+      const hRow = sheet.getRow(3);
+      weekdays.forEach((day, i) => {
+        const cell = hRow.getCell(i + 1);
+        cell.value = day;
+        cell.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF2B579A' } };
+        cell.alignment = { horizontal: 'center', vertical: 'middle' };
+        cell.border = {
+          top: { style: 'thin' }, bottom: { style: 'thin' },
+          left: { style: 'thin' }, right: { style: 'thin' }
+        };
+      });
+      hRow.height = 25;
+
+      weeks.forEach((week, weekIdx) => {
+        const row = sheet.getRow(4 + weekIdx);
+        row.height = 60;
+
+        week.forEach((day, dayIdx) => {
+          const cell = row.getCell(dayIdx + 1);
+          cell.value = day || '';
+          cell.alignment = { horizontal: 'right', vertical: 'top' };
+          cell.border = {
+            top: { style: 'thin' }, bottom: { style: 'thin' },
+            left: { style: 'thin' }, right: { style: 'thin' }
+          };
+
+          if (day === null) {
+            cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF5F5F5' } };
+          } else {
+            cell.font = { bold: true, size: 14 };
+            if (dayIdx === 0) cell.font.color = { argb: 'FFDC2626' };
+            if (dayIdx === 6) cell.font.color = { argb: 'FF2563EB' };
+          }
+        });
+      });
+
+      const memoRow = 4 + weeks.length + 1;
+      sheet.getCell(`A${memoRow}`).value = 'MEMO';
+      sheet.getCell(`A${memoRow}`).font = { bold: true, color: { argb: 'FF2B579A' } };
+
+      sheet.mergeCells(`A${memoRow + 1}:G${memoRow + 3}`);
+      sheet.getCell(`A${memoRow + 1}`).border = {
+        top: { style: 'thin' }, bottom: { style: 'thin' },
+        left: { style: 'thin' }, right: { style: 'thin' }
+      };
+
+      const buffer = await workbook.xlsx.writeBuffer();
+      const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+      saveAs(blob, `カレンダー_${year}年${month}月.xlsx`);
+    }
+  </script>
+</body>
+</html>
